@@ -14,6 +14,19 @@ const DATE_TIME = new Intl.DateTimeFormat("ru-RU", {
   hour: "2-digit",
   minute: "2-digit",
 });
+const MINSK_DATE = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Minsk" });
+const MINSK_TIME = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: "Europe/Minsk",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const MINSK_DATE_TIME = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: "Europe/Minsk",
+  day: "2-digit",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 
 registerIcons();
 
@@ -332,19 +345,61 @@ function renderRegisteredStudents(students = []) {
   rows.forEach((student) => {
     const row = document.createElement("div");
     const copy = document.createElement("span");
+    copy.className = "admin-student-copy";
+    const heading = document.createElement("span");
+    heading.className = "admin-student-heading";
     const name = document.createElement("strong");
     const className = document.createElement("small");
-    const updated = document.createElement("time");
     name.textContent = cleanStudentName(student.name) || "Ученик";
     className.textContent = student.className || "Класс не указан";
-    updated.dateTime = student.updatedAt || "";
-    updated.textContent = student.updatedAt
-      ? `Обновлено ${relativeTime(student.updatedAt)}`
-      : "Дата синхронизации неизвестна";
-    copy.append(name, className);
+    heading.append(name);
+    copy.append(heading, className);
+    const updated = document.createElement("span");
+    updated.className = "admin-student-updated";
+    const devices = [
+      { icon: "phone-outline", label: "Телефон", value: student.mobileUpdatedAt },
+      { icon: "desktop-outline", label: "ПК", value: student.desktopUpdatedAt },
+    ].filter(({ value }) => value && Number.isFinite(Date.parse(value)));
+    if (devices.length) {
+      updated.append("Обновлено:");
+      const today = MINSK_DATE.format(new Date());
+      for (const device of devices) {
+        heading.append(createStudentDeviceIcon(device));
+        const sync = document.createElement("span");
+        sync.className = "admin-student-sync";
+        const time = document.createElement("time");
+        const date = new Date(device.value);
+        time.dateTime = device.value;
+        time.title = MINSK_DATE_TIME.format(date);
+        time.textContent = MINSK_DATE.format(date) === today
+          ? MINSK_TIME.format(date)
+          : time.title;
+        sync.append(time, createStudentDeviceIcon(device));
+        updated.append(sync);
+      }
+    } else {
+      const time = document.createElement("time");
+      time.dateTime = student.updatedAt || "";
+      time.textContent = student.updatedAt
+        ? `Обновлено ${relativeTime(student.updatedAt)}`
+        : "Дата синхронизации неизвестна";
+      updated.append(time);
+    }
     row.append(copy, updated);
     root.append(row);
   });
+}
+
+function createStudentDeviceIcon({ icon, label }) {
+  const wrapper = document.createElement("span");
+  wrapper.className = "admin-student-device";
+  wrapper.setAttribute("role", "img");
+  wrapper.setAttribute("aria-label", label);
+  wrapper.title = label;
+  const element = document.createElement("school-icon");
+  element.setAttribute("name", icon);
+  wrapper.append(element);
+  return wrapper;
 }
 
 function setText(id, value) {
@@ -423,11 +478,14 @@ function createPreviewStudents() {
       name: "Иванова Анна Сергеевна",
       className: "11 «А»",
       updatedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+      mobileUpdatedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+      desktopUpdatedAt: new Date(Date.now() - 53 * 60_000).toISOString(),
     },
     {
       name: "Петров Максим Олегович",
       className: "8 «Б»",
       updatedAt: new Date(Date.now() - 38 * 60_000).toISOString(),
+      desktopUpdatedAt: new Date(Date.now() - 38 * 60_000).toISOString(),
     },
   ];
 }

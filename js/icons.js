@@ -27,6 +27,8 @@ const ICON_PATHS = Object.freeze({
   "download-outline": "M12 3v12m-5-5 5 5 5-5M5 20h14",
   "image-outline": "M4 4h16v16H4V4Zm3 12 4-4 3 3 2-2 4 4M8 9h.01",
   "video-outline": "M4 6h11v12H4V6Zm11 4 5-3v10l-5-3",
+  "phone-outline": "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm3 15h2",
+  "desktop-outline": "M3 4h18v13H3V4Zm9 13v4m-4 0h8",
 });
 
 function registerIcons() {

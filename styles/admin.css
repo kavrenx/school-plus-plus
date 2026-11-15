@@ -503,11 +503,24 @@
   background: var(--paper);
 }
 
-.admin-student-list span,
-.admin-student-list strong,
-.admin-student-list small {
+.admin-student-copy,
+.admin-student-heading,
+.admin-student-list strong {
   min-width: 0;
-  display: block;
+}
+
+.admin-student-heading,
+.admin-student-sync {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.admin-student-device {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 14px;
 }
 
 .admin-student-list strong {
@@ -518,14 +531,21 @@
 }
 
 .admin-student-list small,
-.admin-student-list time {
+.admin-student-updated {
   color: var(--muted);
   font-size: 11px;
 }
 
-.admin-student-list time {
-  flex: 0 0 auto;
-  text-align: right;
+.admin-student-updated {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 3px 8px;
+}
+
+.admin-student-sync {
+  white-space: nowrap;
 }
 
 @media (max-width: 1050px) {
@@ -596,8 +616,8 @@
     gap: 5px;
   }
 
-  .admin-student-list time {
-    text-align: left;
+  .admin-student-updated {
+    justify-content: flex-start;
   }
 
   .admin-chart {
