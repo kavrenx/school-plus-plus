@@ -7,13 +7,16 @@ function normalizeStatus(value) {
   return Object.freeze({
     maintenanceEnabled: value?.maintenanceEnabled === true,
     updatedAt: value?.updatedAt || null,
+    subjectHelp: value?.subjectHelp ?? null,
   });
 }
 
 function createSiteStatusRepository(client) {
   return Object.freeze({
     async get() {
-      return normalizeStatus(unwrap(await client.rpc("get_public_site_status")));
+      return normalizeStatus(
+        unwrap(await client.rpc("get_public_site_status")),
+      );
     },
   });
 }
@@ -23,11 +26,13 @@ function createSiteStatusWatcher({
   windowRef,
   intervalMs = 15_000,
   onChange = () => {},
+  onSubjectHelp = () => {},
 }) {
   let timerId = null;
   let running = false;
   let checking = false;
   let maintenanceEnabled = false;
+  let subjectHelpRevision = null;
   let suspended = false;
   let generation = 0;
 
@@ -44,7 +49,8 @@ function createSiteStatusWatcher({
   }
 
   async function check() {
-    if (!running || suspended || checking || windowRef.document.hidden) return null;
+    if (!running || suspended || checking || windowRef.document.hidden)
+      return null;
     const currentGeneration = generation;
     checking = true;
     clearTimer();
@@ -54,6 +60,14 @@ function createSiteStatusWatcher({
       if (status.maintenanceEnabled !== maintenanceEnabled) {
         maintenanceEnabled = status.maintenanceEnabled;
         onChange(status);
+      }
+      const help = status.subjectHelp;
+      if (
+        Number.isSafeInteger(help?.revision) &&
+        help.revision > (subjectHelpRevision ?? -1)
+      ) {
+        if (help.showNow) onSubjectHelp(help.revision, help.includeSeen !== false);
+        subjectHelpRevision = help.revision;
       }
       return status;
     } catch {
@@ -88,6 +102,7 @@ function createSiteStatusWatcher({
     if (running) return;
     running = true;
     maintenanceEnabled = initialStatus.maintenanceEnabled === true;
+    subjectHelpRevision = initialStatus.subjectHelp?.revision ?? null;
     windowRef.document.addEventListener(
       "visibilitychange",
       handleVisibilityChange,
@@ -117,8 +132,4 @@ function createSiteStatusWatcher({
   return Object.freeze({ check, start, stop });
 }
 
-export {
-  createSiteStatusRepository,
-  createSiteStatusWatcher,
-  normalizeStatus,
-};
+export { createSiteStatusRepository, createSiteStatusWatcher, normalizeStatus };

@@ -127,17 +127,22 @@ function userscriptDevPlugin() {
       server.middlewares.use((request, response, next) => {
         const url = new URL(request.url, "http://localhost");
         const path = url.pathname;
-        // The existing local test installer returns here. Keep its v1 protocol
-        // out of the production sync page; this middleware runs only in dev.
+        const returned = url.searchParams.get("returned") === "1";
+        const localSync =
+          config?.env?.VITE_APP_MODE === "local" &&
+          Boolean(config.env.VITE_PAIRING_ORIGIN);
+        // The local installer uses its own protocol for both start and return.
         if (
           (!request.method || request.method === "GET") &&
           path === "/userscripts-setup.html" &&
-          url.searchParams.get("returned") === "1"
+          (returned || localSync)
         ) {
           response.statusCode = 302;
           response.setHeader(
             "Location",
-            "/dev/userscript-sync.html?returned=1&syncTiming=1",
+            returned
+              ? "/dev/userscript-sync.html?returned=1&syncTiming=1"
+              : "/dev/userscript-sync.html?syncTiming=1",
           );
           response.setHeader("Cache-Control", "no-store");
           response.end();

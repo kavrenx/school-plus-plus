@@ -7,6 +7,117 @@
   animation: none;
 }
 
+.subject-help-hint,
+.subject-help-guide {
+  background: var(--paper-2);
+  border: 1px solid var(--accent);
+  color: var(--ink);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.subject-help-hint {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  margin-block: 6px 3px;
+  padding-inline-start: 10px;
+  text-align: left;
+  font-weight: 500;
+}
+
+.subject-help-hint::before {
+  position: absolute;
+  inset-block-start: -5px;
+  inset-inline-start: 18px;
+  width: 8px;
+  height: 8px;
+  border: solid var(--accent);
+  border-width: 1px 0 0 1px;
+  background: var(--paper-2);
+  transform: rotate(45deg);
+  content: "";
+}
+
+.lesson-cell .subject-help-message {
+  color: inherit;
+  font-size: inherit;
+}
+
+.result-table .subject-help-hint {
+  margin-inline: 8px;
+  margin-block-end: 8px;
+}
+
+.subject-help-hint .subject-help-close,
+.result-table th:first-child .subject-help-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent-dark);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.subject-help-hint .subject-help-close:hover {
+  background: var(--accent-soft);
+}
+
+.subject-help-guide {
+  margin-block: 12px;
+  padding: 12px;
+}
+
+.subject-help-guide h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.subject-help-guide h3 small {
+  margin-inline-start: 6px;
+  color: var(--muted);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.subject-help-guide p {
+  margin: 6px 0 8px;
+}
+
+.subject-help-guide > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.subject-help-guide button:last-child,
+.subject-help-guide button:last-child:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.subject-guide-return {
+  min-height: 44px;
+  margin: 0 12px 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  text-align: left;
+  font-weight: 700;
+}
+
 .subject-period-picker {
   display: grid;
   gap: 6px;

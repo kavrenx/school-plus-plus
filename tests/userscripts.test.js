@@ -427,6 +427,44 @@ test("refresh uses a freshness window and cooldown; invalid collections cannot r
   assert.equal(readUserscriptCache(storage, 1000000 + 8 * 86400000), null);
 });
 
+test("the explicitly configured LAN server opens the local sync flow from Safari setup", () => {
+  const plugin = userscriptDevPlugin();
+  let middleware;
+  plugin.configureServer({
+    middlewares: { use: (handle) => (middleware = handle) },
+  });
+  const request = (url, env, method = "GET") => {
+    plugin.configResolved({ env, server: { port: 5174 } });
+    const headers = {};
+    const response = {
+      setHeader: (name, value) => (headers[name] = value),
+      end() {},
+    };
+    let passed = false;
+    middleware({ url, method }, response, () => {
+      passed = true;
+    });
+    return { passed, status: response.statusCode, location: headers.Location };
+  };
+  const local = { VITE_APP_MODE: "local", VITE_PAIRING_ORIGIN: origin };
+  const setup = "/userscripts-setup.html";
+  assert.deepEqual(request(setup, local), {
+    passed: false,
+    status: 302,
+    location: "/dev/userscript-sync.html?syncTiming=1",
+  });
+  assert.equal(
+    request(`${setup}?returned=1`, local).location,
+    "/dev/userscript-sync.html?returned=1&syncTiming=1",
+  );
+  assert.equal(
+    request(setup, { ...local, VITE_APP_MODE: "cloud" }).passed,
+    true,
+  );
+  assert.equal(request(setup, { VITE_APP_MODE: "local" }).passed, true);
+  assert.equal(request(setup, local, "POST").passed, true);
+});
+
 test("installed script source runs independently in a userscript context", async () => {
   const m = manager(),
     page = browser();

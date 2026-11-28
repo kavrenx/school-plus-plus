@@ -17,5 +17,6 @@ Thumbs.db
 /docs/
 /dev/
 /store-assets/
+/supabase/.temp/
 /ios-setup.html
 /js/ios-shortcut-setup.js

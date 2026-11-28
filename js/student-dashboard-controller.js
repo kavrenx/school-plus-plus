@@ -11,6 +11,7 @@ import {
   renderProjection,
 } from "./achievement-view.js";
 import { calculateGradeOptions, projectGrades } from "./subject-analytics.js";
+import { createSubjectHelp } from "./subject-help.js";
 import {
   renderDiaryChanges,
   renderDiaryChangeGroups,
@@ -48,6 +49,9 @@ function createStudentDashboardController({
   changeTracker = null,
   readOnlyDevice = false,
   extensionMaterialsAvailable = true,
+  subjectHelpStorage = null,
+  subjectHelpRevision = 0,
+  subjectHelpIncludeSeen = true,
 }) {
   diary.weeks = completeAcademicWeeks(diary.weeks, diary.school.academicYear);
   const year = diary.school.academicYear;
@@ -136,6 +140,10 @@ function createStudentDashboardController({
   let selectedSubjectPeriod = null;
   let selectedSubjectTermId = "";
   let selectedSubjectTab = "calculation";
+  let subjectGuideStep = null;
+  const subjectHelp = subjectHelpStorage && createSubjectHelp(root, subjectHelpStorage, subjectHelpRevision, subjectHelpIncludeSeen);
+  let pausedSubjectGuide = null;
+  const returnToSubjectGuide = root.getElementById("returnToSubjectGuide");
   let selectedGoalPlan = null;
   const subjectCalculations = new Map();
   let subjectDetailOpener = null;
@@ -173,7 +181,10 @@ function createStudentDashboardController({
     if (!["diary", "schedule", "results", "profile"].includes(section)) section = "diary";
     if (section === "profile" && !compactProfileLayout?.matches) section = "diary";
     const previousSection = selectedSection;
-    if (previousSection !== section) toggleCalendar(false);
+    if (previousSection !== section) {
+      toggleCalendar(false);
+      subjectHelp?.leaveSection();
+    }
     if (previousSection !== section && selectedSubjectId)
       closeSubjectDetails(false);
     selectedSection = section;
@@ -256,6 +267,7 @@ function createStudentDashboardController({
       year,
       behavior,
     );
+    showSubjectHint();
     if (selectedSubjectId) renderSubjectPanel(false, results);
   }
 
@@ -276,6 +288,7 @@ function createStudentDashboardController({
         )
       : null;
     if (selectedResult && selectedSubjectPeriod) {
+      if (focus && subjectGuideStep == null && subjectHelp?.openGuide(selectedSection)) subjectGuideStep = 0;
       selectedSubjectTermId ||= findInitialTermId(
         terms,
         getSchoolDateIso(now()),
@@ -330,6 +343,7 @@ function createStudentDashboardController({
           ...state,
           animate: !detailWasOpen,
           tab: selectedSubjectTab,
+          guideStep: subjectGuideStep,
           periodChoices: choices,
           termId: selectedChoice?.id,
           coverageNotice,
@@ -344,7 +358,9 @@ function createStudentDashboardController({
       );
       if (detailWasOpen) subjectPanel.querySelector(".subject-detail-drawer").scrollTop = scrollTop;
       root.body?.classList.add("subject-detail-open");
-      if (focus) subjectPanel.querySelector("[data-subject-detail-heading]")?.focus({ preventScroll: true });
+      if (focus) subjectPanel.querySelector(subjectGuideStep == null
+        ? "[data-subject-detail-heading]"
+        : "#subjectHelpGuideTitle")?.focus({ preventScroll: true });
     } else closeSubjectDetails(false);
   }
 
@@ -353,8 +369,14 @@ function createStudentDashboardController({
     toggleCalendar(false);
     subjectDetailOpener = opener;
     selectedSubjectId = subjectId;
-    selectedSubjectTermId = "";
-    selectedSubjectTab = "calculation";
+    const resume = pausedSubjectGuide?.subjectId === subjectId ? pausedSubjectGuide : null;
+    if (resume) {
+      pausedSubjectGuide = null;
+      if (returnToSubjectGuide) returnToSubjectGuide.hidden = true;
+    }
+    selectedSubjectTermId = resume?.termId || "";
+    selectedSubjectTab = resume?.tab || "calculation";
+    subjectGuideStep = resume?.step ?? null;
     renderSubjectPanel(true);
   }
 
@@ -402,6 +424,7 @@ function createStudentDashboardController({
     selectedSubjectPeriod = null;
     selectedSubjectTermId = "";
     selectedSubjectTab = "calculation";
+    subjectGuideStep = null;
     subjectDetailOpener = null;
     subjectPanel.innerHTML = "";
     if (changesPanel?.hidden !== false) root.body?.classList.remove("subject-detail-open");
@@ -409,7 +432,8 @@ function createStudentDashboardController({
       const fallback = opener?.dataset.diarySubject
         ? [...elements.diaryTableWrap.querySelectorAll("[data-diary-subject]")].find((button) => button.dataset.diarySubject === opener.dataset.diarySubject)
         : [...achievementPanel.querySelectorAll("[data-achievement-subject]")].find((button) => button.dataset.achievementSubject === subjectId);
-      (opener?.isConnected ? opener : fallback)?.focus({ preventScroll: true });
+      (opener?.isConnected && !opener.hidden ? opener : fallback || elements.diaryTitle)?.focus({ preventScroll: true });
+      showSubjectHint();
     }
   }
 
@@ -420,6 +444,19 @@ function createStudentDashboardController({
     const subject = event.target.closest("[data-achievement-subject]");
     if (subject) {
       openSubjectDetails(subject.dataset.achievementSubject, subject);
+      return;
+    }
+    if (event.target.closest("[data-subject-guide-next]")) {
+      subjectGuideStep += 1;
+      selectedSubjectTab = subjectGuideStep === 2 ? "statistics" : "calculation";
+      renderSubjectPanel();
+      subjectPanel.querySelector("#subjectHelpGuideTitle")?.focus();
+      return;
+    }
+    if (event.target.closest("[data-subject-guide-dismiss]")) {
+      subjectGuideStep = null;
+      subjectPanel.querySelector(".subject-help-guide")?.remove();
+      subjectPanel.querySelector("[data-subject-detail-heading]")?.focus({ preventScroll: true });
       return;
     }
     const tab = event.target.closest("[data-subject-tab]");
@@ -455,6 +492,10 @@ function createStudentDashboardController({
     }
     const date = event.target.closest("[data-subject-date]");
     if (date) {
+      if (subjectGuideStep != null) {
+        pausedSubjectGuide = { subjectId: selectedSubjectId, step: subjectGuideStep, termId: selectedSubjectTermId, tab: selectedSubjectTab };
+        if (returnToSubjectGuide) returnToSubjectGuide.hidden = false;
+      }
       closeSubjectDetails(false);
       goToDate(date.dataset.subjectDate);
       elements.diaryTitle?.focus();
@@ -858,6 +899,9 @@ function createStudentDashboardController({
         ?.focus();
     });
     achievementPanel?.addEventListener("click", handleAchievementClick);
+    returnToSubjectGuide?.addEventListener("click", () => {
+      if (pausedSubjectGuide) openSubjectDetails(pausedSubjectGuide.subjectId, returnToSubjectGuide);
+    });
     subjectPanel?.addEventListener("click", handleAchievementClick);
     subjectPanel?.addEventListener("submit", handleAchievementSubmit);
     for (const event of ["pointerover", "pointerout", "focusin", "focusout"])
@@ -967,15 +1011,14 @@ function createStudentDashboardController({
     }, 4_000);
   }
 
-  function show(user) {
+  function show(user, section = "diary", announce = true) {
     currentUser = user;
     syncAccountDisclosure();
     syncProfileDisclosure();
     renderStudent(user);
     renderHero(user);
     renderTermSelect();
-    renderDiary();
-    showSection("diary");
+    showSection(section, announce);
     updateChangesCount();
   }
 
@@ -986,12 +1029,16 @@ function createStudentDashboardController({
   }
 
   function destroy() {
+    subjectHelp?.leaveSection();
+    pausedSubjectGuide = null;
+    if (returnToSubjectGuide) returnToSubjectGuide.hidden = true;
     root.defaultView?.clearTimeout(trialHighlightTimer);
     closeChanges(false);
     sectionAnimations.forEach((animation) => animation.cancel());
     sectionAnimations = [];
     selectedSubjectId = "";
     selectedSubjectPeriod = null;
+    subjectGuideStep = null;
     subjectDetailOpener = null;
     subjectPanel.innerHTML = "";
     root.body?.classList.remove("subject-detail-open");
@@ -1104,6 +1151,7 @@ function createStudentDashboardController({
       elements.diaryTitle.textContent = translate("diary");
       elements.selectedDayNote.textContent = translate("scheduleMissing");
       elements.diaryTableWrap.innerHTML = `<div class="empty-state">${translate("noWeeks")}</div>`;
+      subjectHelp?.showHint("diary", null);
       return;
     }
 
@@ -1160,10 +1208,12 @@ function createStudentDashboardController({
 
     if (!lessons.length) {
       elements.diaryTableWrap.innerHTML = "";
+      subjectHelp?.showHint("diary", null);
       return;
     }
 
     elements.diaryTableWrap.innerHTML = renderDiaryTable(lessons, translate);
+    showSubjectHint();
     void hydrateVisibleLessonMaterials(lessons);
   }
 
@@ -1381,7 +1431,19 @@ function createStudentDashboardController({
     refreshChanges();
   }
 
-  return { bind, destroy, show, showSection, updateUser, updateDiary, refreshChanges };
+  function showSubjectHint() {
+    if (!subjectHelp || selectedSubjectId || pausedSubjectGuide || !currentUser) return;
+    if (selectedSection === "diary")
+      subjectHelp.showHint("diary", elements.diaryTableWrap.querySelector('[data-diary-subject]:not([data-diary-subject=""])'));
+    if (selectedSection === "results")
+      subjectHelp.showHint("results", achievementPanel.querySelector("[data-achievement-subject]"));
+  }
+
+  function publishSubjectHelp(revision, includeSeen = true) {
+    if (subjectHelp?.startRevision(revision, includeSeen)) showSubjectHint();
+  }
+
+  return { bind, destroy, show, showSection, updateUser, updateDiary, refreshChanges, publishSubjectHelp };
 }
 
 function mergeMaterialLists(...collections) {

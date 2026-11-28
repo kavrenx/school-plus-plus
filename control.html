@@ -88,6 +88,35 @@
           </div>
         </section>
 
+        <section
+          class="admin-service-control admin-help-control"
+          aria-labelledby="subjectHelpTitle"
+        >
+          <div class="admin-service-copy">
+            <p class="panel-label">Подсказки</p>
+            <h2 id="subjectHelpTitle">Карточка предмета</h2>
+            <p id="subjectHelpStatus" role="status">Проверяем состояние…</p>
+          </div>
+          <div class="admin-help-actions" id="subjectHelpActions">
+            <label class="admin-switch admin-help-repeat"
+              ><input
+                type="checkbox"
+                role="switch"
+                id="subjectHelpIncludeSeen"
+                checked
+                disabled
+              /><span aria-hidden="true"></span
+              ><strong>Отображать тем, кто уже видел</strong></label
+            >
+            <button type="button" data-subject-help-mode="next" disabled>
+              При следующем входе
+            </button>
+            <button type="button" data-subject-help-mode="now" disabled>
+              Показать сейчас
+            </button>
+          </div>
+        </section>
+
         <section class="admin-metric-grid" aria-label="Главные показатели">
           <article class="admin-metric is-primary">
             <span>Посещения сегодня</span><strong id="metricViews">—</strong
@@ -109,6 +138,16 @@
         </section>
 
         <section class="admin-layout">
+          <article
+            class="admin-panel survey-admin-panel"
+            id="adminSurveyPanel"
+            hidden
+          ></article>
+          <article
+            class="admin-panel reviews-admin-panel"
+            id="adminReviewsPanel"
+            hidden
+          ></article>
           <article class="admin-panel admin-activity-panel">
             <header>
               <div>

@@ -163,6 +163,27 @@
   gap: 11px;
 }
 
+.admin-help-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-help-actions button {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--accent-dark);
+  font-weight: 700;
+}
+
+.admin-help-actions button:last-child {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
 .admin-service-actions nav {
   display: flex;
   gap: 14px;
@@ -181,6 +202,18 @@
   gap: 10px;
   cursor: pointer;
   user-select: none;
+}
+
+.admin-help-repeat {
+  flex-basis: 100%;
+  font-size: 13px;
+}
+.admin-help-repeat > span {
+  flex: 0 0 50px;
+}
+.admin-switch.admin-help-repeat input:checked + span {
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 .admin-switch input {

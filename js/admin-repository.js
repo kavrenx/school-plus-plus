@@ -48,6 +48,10 @@ function createAdminRepository(client) {
         }),
       );
     },
+    async publishSubjectHelp(showNow, includeSeen = true) {
+      if (!(await getUser())) throw new Error("ADMIN_AUTH_REQUIRED");
+      return unwrap(await client.rpc("publish_subject_help", { p_show_now: showNow === true, p_include_seen: includeSeen === true }));
+    },
   });
 }
 

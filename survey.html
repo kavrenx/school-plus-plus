@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#e8f0eb" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Опрос об электронном дневнике · School++</title>
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body class="survey-page">
+    <header class="topbar">
+      <a class="brand-mark" href="/">SCHOOL++</a>
+      <div class="topbar-actions">
+        <button
+          class="support-btn"
+          type="button"
+          data-survey-support
+          aria-label="Открыть поддержку"
+          title="Поддержка"
+        >
+          <school-icon name="headset-outline" aria-hidden="true"></school-icon
+          ><span>Поддержка</span>
+        </button>
+        <button
+          class="theme-toggle"
+          type="button"
+          id="surveyTheme"
+          aria-label="Тёмная тема"
+          title="Тёмная тема"
+        >
+          <span class="theme-icon"
+            ><school-icon
+              name="contrast-outline"
+              aria-hidden="true"
+            ></school-icon
+          ></span>
+        </button>
+      </div>
+    </header>
+    <main class="survey-shell">
+      <form
+        class="survey-card"
+        id="surveyForm"
+        aria-label="Анкета об электронном дневнике"
+      ></form>
+    </main>
+    <!--survey-support-->
+    <script type="module" src="/js/survey-page.js"></script>
+  </body>
+</html>

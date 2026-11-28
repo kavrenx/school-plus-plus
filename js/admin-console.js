@@ -41,26 +41,46 @@ document.addEventListener("DOMContentLoaded", async () => {
   const refresh = document.getElementById("adminRefresh");
   const error = document.getElementById("adminError");
   const maintenanceToggle = document.getElementById("maintenanceToggle");
-  const services = createSupabaseServices(undefined, {
+  const previewKind = new URLSearchParams(window.location.search).get("preview");
+  const preview = import.meta.env.DEV && ["dashboard", "survey"].includes(previewKind);
+  const services = preview ? null : createSupabaseServices(undefined, {
     storageKey: "schoolpp_admin_session",
   });
   let refreshTimer = 0;
+  let surveyPanels = [];
+  let adminOwner = null;
+  function clearSurveyPanels() {
+    adminOwner = null;
+    surveyPanels.forEach(panel => panel.destroy());
+    surveyPanels = [];
+    for (const id of ["adminSurveyPanel", "adminReviewsPanel"]) {
+      document.getElementById(id).replaceChildren();
+      document.getElementById(id).hidden = true;
+    }
+  }
+  const previewHelp = import.meta.env.DEV && preview ? (await import("../dev/subject-help-demo.js")).createPreviewHelp(window, true) : null;
+  const updateSubjectHelp = bindSubjectHelpControl(async (showNow, current, includeSeen) =>
+    preview ? previewHelp.publish(showNow, includeSeen) : services.admin.publishSubjectHelp(showNow, includeSeen),
+  );
 
-  if (
-    import.meta.env.DEV &&
-    new URLSearchParams(window.location.search).get("preview") === "dashboard"
-  ) {
+  if (preview) {
     login.hidden = true;
     workspace.hidden = false;
     renderDashboard(createPreviewDashboard());
     renderRegisteredStudents(createPreviewStudents());
     renderMaintenanceControl({ maintenanceEnabled: false }, { preview: true });
+    updateSubjectHelp(previewHelp.read());
+    previewHelp.subscribe(updateSubjectHelp);
     maintenanceToggle.addEventListener("change", () =>
       renderMaintenanceControl(
         { maintenanceEnabled: maintenanceToggle.checked },
         { preview: true },
       ),
     );
+    if (import.meta.env.DEV && previewKind === "survey") {
+      const { mountSurveyAdminDemo } = await import("../dev/survey-admin-demo.js");
+      mountSurveyAdminDemo(document);
+    }
     return;
   }
 
@@ -71,6 +91,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   async function loadDashboard() {
+    const expectedOwner = adminOwner;
+    if (!expectedOwner) return;
     refresh.disabled = true;
     refresh.classList.add("is-loading");
     error.hidden = true;
@@ -80,9 +102,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         services.admin.getSiteStatus(),
         services.admin.getRegisteredStudents().catch(() => []),
       ]);
+      if (adminOwner !== expectedOwner) return;
       renderDashboard(dashboard);
       renderRegisteredStudents(students);
       renderMaintenanceControl(status);
+      updateSubjectHelp(status?.subjectHelp);
       scheduleRefresh();
     } catch {
       error.textContent = "Не удалось обновить статистику. Попробуй ещё раз.";
@@ -104,8 +128,20 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (user) await services.auth.signOut();
       throw new Error("ADMIN_REQUIRED");
     }
+    adminOwner = user.id;
     login.hidden = true;
     workspace.hidden = false;
+    if (!surveyPanels.length) {
+      const [{ mountSurveyAdmin }, { mountReviewAdmin }, repository] = await Promise.all([
+        import("./survey-admin-controller.js"), import("./reviews-controller.js"), services.getSurvey(),
+        import("../styles/survey.css"),
+      ]);
+      if (adminOwner !== user.id) return;
+      surveyPanels = [
+        mountSurveyAdmin({ root: document.getElementById("adminSurveyPanel"), repository }),
+        mountReviewAdmin({ root: document.getElementById("adminReviewsPanel"), repository }),
+      ];
+    }
     await loadDashboard();
   }
 
@@ -115,6 +151,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     login.hidden = false;
     workspace.hidden = true;
   }
+
+  services.auth.onChange((_event, session) => {
+    if (adminOwner && session?.user?.id !== adminOwner) {
+      clearSurveyPanels();
+      window.clearTimeout(refreshTimer);
+      workspace.hidden = true;
+      login.hidden = false;
+    }
+  });
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -170,6 +215,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.clearTimeout(refreshTimer);
     try {
       await services.auth.signOut();
+      clearSurveyPanels();
       workspace.hidden = true;
       login.hidden = false;
       loginInput.focus();
@@ -183,6 +229,48 @@ document.addEventListener("DOMContentLoaded", async () => {
     loginError.hidden = false;
   }
 });
+
+function bindSubjectHelpControl(publish) {
+  const actions = document.getElementById("subjectHelpActions");
+  const buttons = [...actions.querySelectorAll("button")];
+  const repeat = document.getElementById("subjectHelpIncludeSeen");
+  let current = null;
+  let publishing = false;
+
+  function update(status) {
+    if (publishing || (current && (!status || current.revision > status.revision))) return;
+    current = Number.isSafeInteger(status?.revision) ? status : null;
+    buttons.forEach((button) => { button.disabled = !current; });
+    repeat.disabled = !current;
+    setText("subjectHelpStatus", !current
+      ? "Публикация подсказок пока недоступна."
+      : current.revision === 0
+        ? "Покажи подсказки и гайд ученикам."
+        : current.showNow
+          ? "Подсказки появятся в открытых дневниках при ближайшей проверке."
+          : "Подсказки появятся при следующем входе или обновлении дневника.");
+  }
+
+  actions.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-subject-help-mode]");
+    if (!button || !current || publishing) return;
+    publishing = true;
+    buttons.forEach((control) => { control.disabled = true; });
+    repeat.disabled = true;
+    setText("subjectHelpStatus", "Публикуем подсказки…");
+    try {
+      const status = await publish(button.dataset.subjectHelpMode === "now", current, repeat.checked);
+      publishing = false;
+      update(status);
+    } catch {
+      publishing = false;
+      buttons.forEach((control) => { control.disabled = false; });
+      repeat.disabled = false;
+      setText("subjectHelpStatus", "Не удалось опубликовать подсказки. Попробуй ещё раз.");
+    }
+  });
+  return update;
+}
 
 function renderDashboard(data = {}) {
   const summary = data.summary || {};

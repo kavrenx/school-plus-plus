@@ -15,7 +15,7 @@ import { createJournalStore } from "../js/journal-store.js";
 import { createStudentDashboardController } from "../js/student-dashboard-controller.js";
 import { createDiaryChangeTracker } from "../js/diary-changes.js";
 
-function fixture(width = 1280) {
+function fixture(width = 1280, { helpValues, section = "diary" } = {}) {
   const window = new Window({
     url: "http://localhost:5174",
     settings: {
@@ -50,9 +50,16 @@ function fixture(width = 1280) {
     onLogout() {},
     onThemeToggle() {},
     now: () => new Date("2026-10-05T09:00:00Z"),
+    subjectHelpStorage: helpValues && {
+      getItem: (key) => helpValues.get(key),
+      setItem: (key, value) => helpValues.set(key, value),
+    },
   });
   controller.bind();
-  controller.show(data.school.users.find((user) => user.role === "student"));
+  controller.show(
+    data.school.users.find((user) => user.role === "student"),
+    section,
+  );
   return {
     window,
     controller,
@@ -63,6 +70,91 @@ function fixture(width = 1280) {
     $: (selector) => window.document.querySelector(selector),
   };
 }
+
+test("the diary hint survives navigation and the subject guide opens only once", async (t) => {
+  const helpValues = new Map();
+  const f = fixture(390, { helpValues });
+  t.after(async () => {
+    f.controller.destroy();
+    await f.window.happyDOM.close();
+  });
+  const hint = () => f.$(".subject-help-hint");
+  const firstDiarySubject = f.$("[data-diary-subject]");
+  assert.equal(
+    firstDiarySubject.getAttribute("aria-describedby"),
+    "subject-help-diary",
+  );
+  f.controller.showSection("schedule");
+  assert.equal(hint(), null);
+  f.controller.showSection("diary");
+  assert.match(hint().textContent, /Нажми на название/);
+
+  f.$('[data-diary-subject="mathematics"]').click();
+  assert.match(f.$("#subjectHelpGuideTitle").textContent, /Отметки за период/);
+  f.$("[data-subject-guide-next]").click();
+  assert.match(f.$("#subjectHelpGuideTitle").textContent, /Цель и примерка/);
+  f.$("[data-subject-date]").click();
+  assert.equal(f.$(".subject-detail-drawer"), null);
+  assert.equal(f.$("#returnToSubjectGuide").hidden, false);
+  f.$("#returnToSubjectGuide").click();
+  assert.match(f.$("#subjectHelpGuideTitle").textContent, /Цель и примерка/);
+  assert.equal(f.$("#returnToSubjectGuide").hidden, true);
+  f.$("[data-subject-guide-next]").click();
+  assert.equal(f.$("#subjectStatisticsPanel").hidden, false);
+  f.$("[data-subject-guide-dismiss]").click();
+  assert.equal(f.$("#subjectHelpGuideTitle"), null);
+  assert.equal(f.window.document.activeElement.id, "subjectDetailTitle");
+  f.$("[data-achievement-back]").click();
+  f.$("[data-diary-subject]").click();
+  assert.equal(f.$("#subjectHelpGuideTitle"), null);
+
+  f.controller.showSection("results");
+  assert.match(hint().textContent, /Здесь тоже можно/);
+  f.controller.showSection("diary");
+  f.controller.showSection("results");
+  assert.equal(hint(), null);
+  f.controller.publishSubjectHelp(1);
+  assert.match(hint().textContent, /Нажми на название/);
+  f.$(".subject-help-close").click();
+  f.controller.publishSubjectHelp(1);
+  assert.equal(hint(), null);
+});
+
+test("results can introduce subject help first, and a dismissed intro stays hidden after reload", async (t) => {
+  const helpValues = new Map();
+  function open(section) {
+    const f = fixture(1280, { helpValues, section });
+    t.after(async () => {
+      f.controller.destroy();
+      await f.window.happyDOM.close();
+    });
+    return f;
+  }
+
+  const first = open("results");
+  assert.equal(first.$("#subject-help-diary"), null);
+  assert.match(
+    first.$("#subject-help-results").textContent,
+    /Нажми на название/,
+  );
+  first.$(".subject-help-close").click();
+  first.controller.showSection("diary");
+  first.controller.showSection("results");
+  assert.equal(first.$("#subject-help-results"), null);
+  const reloaded = open("results");
+  assert.equal(reloaded.$(".subject-help-hint"), null);
+  reloaded.$('[data-achievement-subject="assignment_mathematics_7b"]').click();
+  assert.ok(reloaded.$("#subjectHelpGuideTitle"));
+  reloaded.controller.showSection("diary");
+  assert.match(
+    reloaded.$("#subject-help-diary").textContent,
+    /Здесь тоже можно/,
+  );
+  const later = open("results");
+  assert.equal(later.$(".subject-help-hint"), null);
+  later.$("[data-achievement-subject]").click();
+  assert.equal(later.$("#subjectHelpGuideTitle"), null);
+});
 
 test("a new cloud snapshot keeps the selected diary date and open subject calculation", async () => {
   const f = fixture();

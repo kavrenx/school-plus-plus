@@ -8,6 +8,7 @@ import {
 } from "./result-periods.js";
 import { shortSubjectName } from "./subject-names.js";
 import { getSubjectAnalytics } from "./subject-analytics.js";
+import { renderSubjectGuide } from "./subject-help.js";
 
 function renderAchievementTable(results, year, behavior = {}) {
   const columns = getResultDisplayColumns(year);
@@ -95,6 +96,7 @@ function renderSubjectDetails(result, period, dateTools, state = {}) {
       <h2 id="subjectDetailTitle" tabindex="-1" data-subject-detail-heading>${e(shortSubjectName(result.assignment.title))}${periodChoices.length ? "" : ` <span>•</span> ${e(period.title)}`}</h2></header>
       ${periodChoices.length ? `<label class="subject-period-picker">Период<select data-subject-period>${periodChoices.map((choice) => `<option value="${e(choice.id)}"${choice.id === state.termId ? " selected" : ""}>${e(choice.title)}</option>`).join("")}</select></label>` : ""}
       ${state.periodStatus ? `<p class="achievement-note">${e(state.periodStatus)}</p>` : ""}
+      ${renderSubjectGuide(state.guideStep, passFail)}
       ${
         passFail
           ? ""

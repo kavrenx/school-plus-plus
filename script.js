@@ -42,7 +42,7 @@ import { createLinkedDiaryCache } from "./js/linked-diary-cache.js";
 import { createMobileViewportController } from "./js/mobile-viewport.js";
 import { formatDiaryFreshness } from "./js/diary-freshness.js";
 import { readIOSPreview } from "./js/ios-shortcut-preview.js";
-import { createUserscriptClient, readUserscriptCache, readUserscriptDiary, shouldRefreshUserscript, USERSCRIPT_CACHE } from "./js/userscript-client.js";
+import { readUserscriptCache, readUserscriptDiary, USERSCRIPT_CACHE } from "./js/userscript-client.js";
 import { createUserscriptImporter } from "./js/userscript-import.js";
 import { requiresFreshDiarySync } from "./js/diary-write-context.js";
 import { createUserscriptAutoSync } from "./js/userscript-auto-sync.js";
@@ -66,13 +66,18 @@ document.addEventListener("DOMContentLoaded", async () => {
   window.addEventListener("pagehide", mobileViewport.stop);
   window.addEventListener("pageshow", (event) => { if (event.persisted) mobileViewport.start(); });
   const mode = import.meta.env.VITE_APP_MODE || "local";
-  const services = createSupabaseServices();
+  const surveyPreview = import.meta.env.DEV && mode === "local" &&
+    new URLSearchParams(window.location.search).get("surveyDemo") === "1" &&
+    new URLSearchParams(window.location.search).get("preview") === "analytics";
+  const services = surveyPreview ? null : createSupabaseServices();
   let cloudUserPromise = null;
   let supportOwnerLabel = "Пользователь";
   let initialSiteStatus = { maintenanceEnabled: false, updatedAt: null };
   let restoringRoute = false;
   let appRouteReady = false;
   let studentDashboardController = null;
+  let surveyInvitation = null;
+  let surveyMountGeneration = 0;
   let deviceController = null;
   let diaryRevisionWatcher = null;
   let deviceAccess = { role: "unpaired" };
@@ -172,7 +177,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   const iosPreviewRequested = import.meta.env.DEV && relayParams.get("ios-import") === "preview";
   const iosPreview = iosPreviewRequested ? readIOSPreview(window.sessionStorage) || userscriptCache : null;
   if (iosPreviewRequested && !iosPreview?.snapshot) {
-    window.location.replace(new URL("ios-setup.html#iosFullTest", window.location.href));
+    const setup = mode === "local" && import.meta.env.VITE_PAIRING_ORIGIN
+      ? "userscripts-setup.html"
+      : "ios-setup.html#iosFullTest";
+    window.location.replace(new URL(setup, window.location.href));
     return;
   }
   const isLocalPreview = Boolean(iosPreview) || mode === "local" && ["diary", "analytics"].includes(relayParams.get("preview"));
@@ -458,6 +466,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   const notificationController = createNotificationController({
     element: appNotification,
   });
+  const previewHelp = import.meta.env.DEV && surveyPreview ? (await import("./dev/subject-help-demo.js")).createPreviewHelp(window) : null;
+  const startupHelp = previewHelp?.read() || initialSiteStatus.subjectHelp;
   const siteStatusWatcher =
     mode === "cloud" && services
       ? createSiteStatusWatcher({
@@ -465,9 +475,12 @@ document.addEventListener("DOMContentLoaded", async () => {
           windowRef: window,
           onChange: (status) =>
             setMaintenanceNotice(document, status.maintenanceEnabled),
+          onSubjectHelp: (revision, includeSeen) =>
+            studentDashboardController?.publishSubjectHelp(revision, includeSeen),
         })
       : null;
   siteStatusWatcher?.start(initialSiteStatus);
+  previewHelp?.subscribe(publication => { if (publication.showNow) studentDashboardController?.publishSubjectHelp(publication.revision, publication.includeSeen); });
   const connectionController = createConnectionController({
     element: connectionStatus,
     windowRef: window,
@@ -499,6 +512,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     ),
     readOnlyDevice: deviceAccess.role === "linked",
     extensionMaterialsAvailable: !userscriptDiary && !androidApp,
+    subjectHelpRevision: startupHelp?.revision,
+    subjectHelpIncludeSeen: startupHelp?.includeSeen !== false,
+    subjectHelpStorage: analyticsPreview ? createPreviewStorage(browserStorage)
+      : studentStorage || (localData.hasSyncedData ? createStudentStorage(browserStorage, {
+        viewerId: "local-preview",
+        ownerId: "local-preview",
+        ...studentSourceContext(localData),
+      }) : null),
     changeTracker,
     coverageNotice: localData.coverage && !localData.coverage.hasSchedule ? "Расписание получено не полностью. Количество оставшихся уроков может быть неточным." : "",
     onSectionChange: (section) => {
@@ -624,17 +645,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         update.textContent = "Обновить данные с iPhone";
         update.addEventListener("click", () => { window.location.href = new URL("userscripts-setup.html?sync=1", window.location.href).href; });
         notice.append(update, document.createTextNode(" "));
-        let checkingUserscript = false;
-        const maybeRefresh = () => {
-          if (checkingUserscript || !shouldRefreshUserscript(userscriptCache, browserStorage) || document.visibilityState !== "visible") return;
-          checkingUserscript = true;
-          void createUserscriptClient(window).ping().then(() => {
-            if (document.visibilityState === "visible") window.location.href = new URL("userscripts-setup.html?sync=1", window.location.href).href;
-          }).catch(() => { update.textContent = "Включи Userscripts для обновления"; }).finally(() => { checkingUserscript = false; });
-        };
-        document.addEventListener("visibilitychange", maybeRefresh);
-        window.addEventListener("focus", maybeRefresh);
-        maybeRefresh();
       }
       back.textContent = "Вернуться к проверке";
       notice.append(back);
@@ -656,8 +666,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       const initialSection =
         initialRoute.area === "app" ? initialRoute.page : "diary";
       writeRoute("app", initialSection, true);
-      showAppForUser(savedUser);
-      studentDashboardController.showSection(initialSection, false);
+      showAppForUser(savedUser, initialSection);
+      if (import.meta.env.DEV && analyticsPreview && relayParams.get("surveyDemo") === "1") {
+        void import("./dev/survey-diary-demo.js").then(({ mountSurveyDiaryDemo }) => mountSurveyDiaryDemo(document));
+      }
     } else {
       returnToOnboarding();
     }
@@ -687,7 +699,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     return TEXT[key] ?? key;
   }
 
-  function showAppForUser(user) {
+  function showAppForUser(user, initialSection) {
     profileController.setUser(user);
     if (user?.role === "teacher") {
       showTeacherDashboard(user);
@@ -699,13 +711,22 @@ document.addEventListener("DOMContentLoaded", async () => {
       return;
     }
 
-    showStudentDashboard(user);
+    showStudentDashboard(user, initialSection);
   }
 
-  function showStudentDashboard(user) {
+  function showStudentDashboard(user, initialSection) {
     destroyTeacherMode();
-    studentDashboardController.show(user);
+    studentDashboardController.show(user, initialSection, false);
     screenController.show(dashboardScreen);
+    if (mode === "cloud" && services && !surveyInvitation) {
+      const generation = ++surveyMountGeneration;
+      void import("./js/survey-diary.js").then(({ mountDiarySurvey }) =>
+        mountDiarySurvey({ root: document.body, services, signal: studentSession?.signal })
+      ).then(invitation => {
+        if (generation !== surveyMountGeneration) invitation?.destroy();
+        else surveyInvitation = invitation;
+      }).catch(() => { /* Survey availability must not block the diary. */ });
+    }
     resetPageScroll();
   }
 
@@ -780,8 +801,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   function returnToOnboarding() {
+    surveyMountGeneration++;
+    surveyInvitation?.destroy();
+    surveyInvitation = null;
     if (iosPreview) {
-      window.location.href = new URL("ios-setup.html#iosFullTest", window.location.href).href;
+      const setup = iosPreview.snapshot.import?.transport === "userscript-test"
+        ? "userscripts-setup.html"
+        : "ios-setup.html#iosFullTest";
+      window.location.href = new URL(setup, window.location.href).href;
       return;
     }
     try {

@@ -11,10 +11,11 @@ test("public site status normalizes missing and enabled values", () => {
   assert.deepEqual(normalizeStatus(null), {
     maintenanceEnabled: false,
     updatedAt: null,
+    subjectHelp: null,
   });
   assert.deepEqual(
     normalizeStatus({ maintenanceEnabled: true, updatedAt: "2026-09-26" }),
-    { maintenanceEnabled: true, updatedAt: "2026-09-26" },
+    { maintenanceEnabled: true, updatedAt: "2026-09-26", subjectHelp: null },
   );
 });
 
@@ -37,7 +38,13 @@ test("site status repository reads only the public status RPC", async () => {
 test("site status watcher reports maintenance transitions without duplicates", async () => {
   const listeners = new Map();
   const changes = [];
+  const published = [];
   const statuses = [true, true, false];
+  const help = [
+    { revision: 1, showNow: false },
+    { revision: 2, showNow: true },
+    { revision: 2, showNow: true },
+  ];
   const windowRef = {
     addEventListener() {},
     removeEventListener() {},
@@ -58,21 +65,26 @@ test("site status watcher reports maintenance transitions without duplicates", a
   const watcher = createSiteStatusWatcher({
     repository: {
       async get() {
-        return normalizeStatus({ maintenanceEnabled: statuses.shift() });
+        return normalizeStatus({
+          maintenanceEnabled: statuses.shift(),
+          subjectHelp: help.shift(),
+        });
       },
     },
     windowRef,
     onChange(status) {
       changes.push(status.maintenanceEnabled);
     },
+    onSubjectHelp: (revision) => published.push(revision),
   });
 
-  watcher.start({ maintenanceEnabled: false });
+  watcher.start({ maintenanceEnabled: false, subjectHelp: { revision: 0 } });
   await watcher.check();
   await watcher.check();
   await watcher.check();
 
   assert.deepEqual(changes, [true, false]);
+  assert.deepEqual(published, [2]);
   assert.equal(listeners.has("visibilitychange"), true);
   watcher.stop();
   assert.equal(listeners.has("visibilitychange"), false);

@@ -25,6 +25,7 @@ function createSupabaseServices(env = {
   });
   const devices = createDeviceRepository(client);
   const auth = createCloudAuth(client);
+  let surveyRepository;
   return Object.freeze({
     auth,
     diary: createDiaryHistoryRepository(createCloudDiaryRepository(client), devices, {
@@ -36,6 +37,12 @@ function createSupabaseServices(env = {
     support: createSupportRepository(client),
     admin: createAdminRepository(client),
     status: createSiteStatusRepository(client),
+    async getSurvey() {
+      if (!surveyRepository) surveyRepository = import("./survey-repository.js").then(({ createSurveyRepository }) => createSurveyRepository(client, {
+        storage: createSafeStorage(getBrowserStorage(globalThis.window)),
+      }));
+      return surveyRepository;
+    },
   });
 }
 
