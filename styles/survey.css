@@ -804,7 +804,7 @@
 
 .survey-thanks {
   color: var(--accent-dark);
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent) 12%, var(--paper));
 }
 
 @keyframes survey-reveal {

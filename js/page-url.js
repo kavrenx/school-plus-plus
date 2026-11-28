@@ -11,7 +11,10 @@ function pagePath(
     (pathname.startsWith(base) || pathname === base.replace(/\/$/, ""))
       ? base
       : "/";
-  return `${prefix}${page}`;
+  const route = ["diary", "schedule", "results", "profile"].includes(page)
+    ? `#${page}`
+    : page;
+  return `${prefix}${route}`;
 }
 
 export { pagePath };

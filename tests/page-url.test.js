@@ -18,3 +18,19 @@ test("survey links follow the document root independently of the build's asset b
       "/school-plus-plus/reviews",
     );
 });
+
+test("return from the survey uses the diary hash route rather than a nonexistent page", () => {
+  for (const pathname of ["/survey", "/survey.html", "/survey/"]) {
+    assert.equal(
+      pagePath("diary", { pathname, base: "/school-plus-plus/" }),
+      "/#diary",
+    );
+  }
+  assert.equal(
+    pagePath("diary", {
+      pathname: "/school-plus-plus/survey/",
+      base: "/school-plus-plus/",
+    }),
+    "/school-plus-plus/#diary",
+  );
+});
