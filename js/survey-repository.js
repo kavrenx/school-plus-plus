@@ -34,6 +34,15 @@ function createSurveyRepository(
       }
       return result.data;
     } catch (error) {
+      const reviewErrors = {
+        REVIEW_CHANGED:
+          "Отзыв уже изменён. Закройте окно и откройте его снова.",
+        REVIEW_ACCOUNT_NOT_FOUND:
+          "Профиль больше недоступен. Обновите список учеников.",
+        REVIEW_INVALID_TEXT: "Напишите от 1 до 3000 символов.",
+      };
+      if (reviewErrors[error?.message])
+        throw new Error(reviewErrors[error.message], { cause: error });
       if (error instanceof Error && error.message.startsWith("Сеанс"))
         throw error;
       throw new Error(
@@ -96,6 +105,19 @@ function createSurveyRepository(
       }),
     deleteReview: (id) =>
       change("moderate_schoolpp_review", { p_id: id, p_action: "delete" }),
+    listReviewAccounts: () => call("get_review_link_accounts", {}, true),
+    editReview: (id, text, revision) =>
+      change("edit_schoolpp_review", {
+        p_id: id,
+        p_text: text,
+        p_expected_revision: revision,
+      }),
+    linkReview: (id, profileId, revision) =>
+      change("link_schoolpp_review", {
+        p_id: id,
+        p_profile_key: profileId,
+        p_expected_revision: revision,
+      }),
     readDraft(actor) {
       try {
         return JSON.parse(storage?.getItem(draftKey(actor)) || "null");

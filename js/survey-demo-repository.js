@@ -44,6 +44,7 @@ function createSurveyDemoRepository({
   isAdmin = () => false,
   seed = [],
   initialInvitationEnabled = false,
+  accounts = [],
 }) {
   function read() {
     const text = storage.getItem(KEY);
@@ -84,33 +85,76 @@ function createSurveyDemoRepository({
   function completion(data, profileId) {
     if (!profileId) return null;
     return (
-      data.records.find(
-        (row) =>
-          row.surveyId === SURVEY_ID &&
-          row.version === SURVEY_VERSION &&
-          row.participant.profileId === profileId,
-      ) || null
+      reviewRows(data)
+        .filter(
+          (row) =>
+            row.surveyId === SURVEY_ID &&
+            row.version === SURVEY_VERSION &&
+            (row.participant.profileId === profileId ||
+              row.reviewState.linkedProfile?.id === profileId),
+        )
+        .sort(
+          (a, b) =>
+            String(b.reviewState.linkedAt || "").localeCompare(
+              String(a.reviewState.linkedAt || ""),
+            ) ||
+            b.completedAt.localeCompare(a.completedAt) ||
+            b.id.localeCompare(a.id),
+        )[0] || null
     );
   }
   function reviewRows(data) {
-    return data.records.map((record) => ({
+    const rows = data.records.map((record) => ({
       ...record,
       reviewState: {
         hidden: data.reviewModeration?.[record.id]?.hidden === true,
         deleted: data.reviewModeration?.[record.id]?.deleted === true,
+        revision: data.reviewModeration?.[record.id]?.revision || 0,
+        textOverride: data.reviewModeration?.[record.id]?.textOverride ?? null,
+        linkedProfile:
+          data.reviewModeration?.[record.id]?.linkedProfile ?? null,
+        editedAt: data.reviewModeration?.[record.id]?.editedAt ?? null,
+        linkedAt: data.reviewModeration?.[record.id]?.linkedAt ?? null,
       },
     }));
+    const winners = new Map();
+    for (const row of [...rows].sort(
+      (a, b) =>
+        String(b.reviewState.linkedAt || "").localeCompare(
+          String(a.reviewState.linkedAt || ""),
+        ) ||
+        b.completedAt.localeCompare(a.completedAt) ||
+        b.id.localeCompare(a.id),
+    )) {
+      if (row.answers[10]?.status !== "answered") continue;
+      const key =
+        row.reviewState.linkedProfile?.id ||
+        row.participant.profileId ||
+        `guest:${row.id}`;
+      row.reviewState.replaced = winners.has(key);
+      winners.set(key, winners.get(key) || row.id);
+    }
+    return rows;
   }
-  async function moderateReview(recordId, change) {
+  async function moderateReview(recordId, change, expectedRevision) {
     admin();
     return mutate((data) => {
       admin();
-      if (!data.records.some((record) => record.id === recordId))
-        throw new Error("REVIEW_NOT_FOUND");
+      const record = data.records.find((record) => record.id === recordId);
+      if (!record) throw new Error("REVIEW_NOT_FOUND");
       data.reviewModeration ||= {};
+      const prior = data.reviewModeration[recordId] || {};
+      if (
+        expectedRevision !== undefined &&
+        ((prior.revision || 0) !== expectedRevision || prior.deleted)
+      )
+        throw new Error(
+          "Отзыв уже изменён. Закройте окно и откройте его снова.",
+        );
       data.reviewModeration[recordId] = {
-        ...data.reviewModeration[recordId],
-        ...change,
+        ...prior,
+        ...(typeof change === "function" ? change(record, data) : change),
+        revision: (prior.revision || 0) + 1,
       };
     });
   }
@@ -119,6 +163,55 @@ function createSurveyDemoRepository({
     setReviewHidden: (recordId, hidden) =>
       moderateReview(recordId, { hidden: hidden === true }),
     deleteReview: (recordId) => moderateReview(recordId, { deleted: true }),
+    async listReviewAccounts() {
+      admin();
+      return structuredClone(accounts);
+    },
+    editReview: (id, text, revision) =>
+      moderateReview(
+        id,
+        (record, data) => {
+          if (
+            reviewRows(data).find((row) => row.id === record.id)?.reviewState
+              .replaced
+          )
+            throw new Error(
+              "Отзыв уже изменён. Закройте окно и откройте его снова.",
+            );
+          if (
+            typeof text !== "string" ||
+            !text.trim() ||
+            text.trim().length > 3000
+          )
+            throw new Error("Напишите от 1 до 3000 символов.");
+          return {
+            textOverride: text.trim(),
+            editedAt: new Date().toISOString(),
+          };
+        },
+        revision,
+      ),
+    linkReview: (id, profileId, revision) =>
+      moderateReview(
+        id,
+        (record) => {
+          if (record.participant.profileId)
+            throw new Error("Отзыв уже связан с профилем ученика.");
+          const linkedProfile =
+            profileId === null
+              ? null
+              : accounts.find((account) => account.id === profileId);
+          if (profileId !== null && !linkedProfile)
+            throw new Error("Профиль больше недоступен.");
+          return {
+            linkedProfile: linkedProfile
+              ? structuredClone(linkedProfile)
+              : null,
+            linkedAt: linkedProfile ? new Date().toISOString() : null,
+          };
+        },
+        revision,
+      ),
     getSettings: async () => ({
       invitationEnabled: read().invitationEnabled === true,
     }),
@@ -139,8 +232,41 @@ function createSurveyDemoRepository({
         return { id: record.id, completedAt: record.completedAt };
       });
     },
-    async claimThanks(recordId) {
+    async claimThanks(recordId, profileId) {
       return mutate((data) => {
+        const row = data.records.find((record) => record.id === recordId);
+        const state = data.reviewModeration?.[recordId];
+        if (!row) return false;
+        if (
+          profileId &&
+          row.participant.profileId !== profileId &&
+          state?.linkedProfile?.id !== profileId
+        )
+          return false;
+        const identity = profileId || row.participant.profileId;
+        if (
+          profileId &&
+          state?.linkedProfile?.id === profileId &&
+          row?.participant.profileId !== profileId
+        ) {
+          if (completion(data, profileId)?.id !== recordId) return false;
+        }
+        if (identity) {
+          data.profileThanks ||= [];
+          if (
+            data.profileThanks.includes(identity) ||
+            data.records.some(
+              (record) =>
+                record.participant.profileId === identity &&
+                data.thanks.includes(record.id),
+            )
+          )
+            return false;
+          data.profileThanks.push(identity);
+          if (row.participant.profileId === identity)
+            data.thanks.push(recordId);
+          return true;
+        }
         if (
           !data.records.some((record) => record.id === recordId) ||
           data.thanks.includes(recordId)
@@ -186,6 +312,18 @@ function createSurveyDemoRepository({
           .map((row) => row.id);
         data.records = data.records.filter((row) => !removed.includes(row.id));
         data.thanks = data.thanks.filter((id) => !removed.includes(id));
+        if (profileId) {
+          data.profileThanks = (data.profileThanks || []).filter(
+            (id) => id !== profileId,
+          );
+          for (const state of Object.values(data.reviewModeration || {})) {
+            if (state.linkedProfile?.id === profileId) {
+              state.linkedProfile = null;
+              state.linkedAt = null;
+              state.revision = (state.revision || 0) + 1;
+            }
+          }
+        }
         for (const id of removed)
           if (data.reviewModeration) delete data.reviewModeration[id];
       });

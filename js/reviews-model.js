@@ -2,6 +2,7 @@ function hasReview(record) {
   const answer = record?.answers?.[10];
   return (
     record?.reviewState?.deleted !== true &&
+    record?.reviewState?.replaced !== true &&
     answer?.status === "answered" &&
     typeof answer.text === "string" &&
     Boolean(answer.text.trim())
@@ -10,6 +11,23 @@ function hasReview(record) {
 
 function validReviewRating(value) {
   return Number.isInteger(value) && value >= 1 && value <= 5;
+}
+
+function reviewText(record) {
+  return record.reviewState?.textOverride ?? record.answers[10].text;
+}
+
+function reviewAuthor(record) {
+  return (
+    record.reviewState?.linkedProfile?.name ||
+    `${record.participant.lastName} ${record.participant.firstName}`
+  );
+}
+
+function reviewRegistered(record) {
+  return Boolean(
+    record.participant.profileId || record.reviewState?.linkedProfile?.id,
+  );
 }
 
 function publicReviews(records) {
@@ -23,13 +41,10 @@ function publicReviews(records) {
     .map((record) => {
       const review = record.answers[10];
       return {
-        text: review.text,
+        text: reviewText(record),
         rating: review.rating,
         completedAt: record.completedAt,
-        author:
-          review.publishName === true
-            ? `${record.participant.lastName} ${record.participant.firstName}`
-            : "Аноним",
+        author: review.publishName === true ? reviewAuthor(record) : "Аноним",
       };
     });
 }
@@ -43,7 +58,7 @@ function selectReviews(
     const review = record.answers[10];
     const matchesText =
       !needle ||
-      `${record.participant.lastName} ${record.participant.firstName} ${review.text}`
+      `${record.participant.lastName} ${record.participant.firstName} ${reviewAuthor(record)} ${reviewText(record)}`
         .toLocaleLowerCase("ru-RU")
         .includes(needle);
     const matchesRating =
@@ -70,4 +85,12 @@ function selectReviews(
   });
 }
 
-export { hasReview, validReviewRating, publicReviews, selectReviews };
+export {
+  hasReview,
+  validReviewRating,
+  publicReviews,
+  selectReviews,
+  reviewText,
+  reviewAuthor,
+  reviewRegistered,
+};

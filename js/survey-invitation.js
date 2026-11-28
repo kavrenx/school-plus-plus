@@ -65,7 +65,7 @@ function createSurveyInvitation({ root, repository, profileId, surveyUrl }) {
           host.hidden = true;
           return;
         }
-        if (await repository.claimThanks(completion.id)) {
+        if (await repository.claimThanks(completion.id, profileId)) {
           if (active) {
             thanksVisible = true;
             show(THANKS, true);

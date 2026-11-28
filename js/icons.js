@@ -1,5 +1,7 @@
 // A small, local set of decorative interface icons. No network requests.
 const ICON_PATHS = Object.freeze({
+  "link-outline": "m10 13 4-4M8 16H6a4 4 0 0 1-3-7l4-4a4 4 0 0 1 6 0l1 1m-4 12 1 1a4 4 0 0 0 6 0l4-4a4 4 0 0 0-3-7h-2",
+  "unlink-outline": "m3 3 18 18M8 16H6a4 4 0 0 1-3-7l2-2m5-2a4 4 0 0 1 3 0l1 1m-4 12 1 1a4 4 0 0 0 6 0l2-2m2-5a4 4 0 0 0-4-4h-1",
   "eye-outline": "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
   "eye-off-outline": "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM3 3l18 18",
   "trash-outline": "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",

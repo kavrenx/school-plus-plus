@@ -31,7 +31,7 @@ test("survey PostgreSQL: identity, linked devices, validation, idempotency, priv
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
     grant usage on schema auth to anon,authenticated;
     create table public.diary_device_links(owner_id uuid,member_id uuid,revoked_at timestamptz);
-    create table public.diary_snapshots(owner_id uuid,source text,payload jsonb);
+    create table public.diary_snapshots(owner_id uuid,source text,payload jsonb,updated_at timestamptz default now());
     create function public.is_schoolpp_admin() returns boolean language sql stable as $$select current_setting('test.admin',true)='yes'$$;
     create function schoolpp_admin.snapshot_identity(payload jsonb) returns table(student_key text[], device text)
       language sql immutable as $$select array[payload->>'school',payload->>'student'],null::text$$;
@@ -40,7 +40,7 @@ test("survey PostgreSQL: identity, linked devices, validation, idempotency, priv
     await db.query("insert into auth.users values($1)", [id]);
   for (const n of [0, 2, 3])
     await db.query(
-      "insert into public.diary_snapshots values($1,'e-schools.by',$2)",
+      "insert into public.diary_snapshots(owner_id,source,payload) values($1,'e-schools.by',$2)",
       [
         ids[n],
         {
@@ -63,10 +63,39 @@ test("survey PostgreSQL: identity, linked devices, validation, idempotency, priv
       "utf8",
     ),
   );
+  await db.query(
+    "insert into schoolpp_surveys.responses(id,version,identity_key,submitted_by,participant,answers,thanks_claimed) values('80000000-0000-0000-0000-000000000001','2026-11-28-v3','fixture-legacy',$1,'{}','{}',true)",
+    [ids[0]],
+  );
+  await db.exec(
+    readFileSync(
+      new URL(
+        "../supabase/migrations/20261128212209_review_editing_and_account_links.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  assert.equal(
+    (
+      await db.query(
+        "select exists(select 1 from schoolpp_surveys.thanks where identity_key='fixture-legacy') as preserved",
+      )
+    ).rows[0].preserved,
+    true,
+  );
+  await db.exec(
+    "delete from schoolpp_surveys.responses where identity_key='fixture-legacy'",
+  );
   await db.exec("set role anon");
   assert.deepEqual(await rpc("get_public_schoolpp_reviews"), []);
   assert.equal((await rpc("get_survey_settings")).invitationEnabled, true);
   await assert.rejects(rpc("get_survey_context"), /permission denied/);
+  await assert.rejects(rpc("get_review_link_accounts"), /permission denied/);
+  await assert.rejects(
+    rpc("edit_schoolpp_review", [ids[0], "Отзыв", 0]),
+    /permission denied/,
+  );
   await assert.rejects(
     db.query("select * from schoolpp_surveys.responses"),
     /permission denied/,
@@ -144,7 +173,7 @@ test("survey PostgreSQL: identity, linked devices, validation, idempotency, priv
   assert.equal(guest.profile, null);
   const guestRecord = completeSurvey(
     surveyState("10000000-0000-0000-0000-000000000002", {
-      experience: "unaware",
+      experience: "regular",
     }),
     "2000-01-01",
   );
@@ -155,7 +184,117 @@ test("survey PostgreSQL: identity, linked devices, validation, idempotency, priv
   );
   guestRecord.participant.firstName = "Илья";
   await rpc("submit_schoolpp_survey", [guestRecord, guest.actor]);
+  assert.equal((await rpc("get_public_schoolpp_reviews")).length, 2);
+  await assert.rejects(rpc("get_review_link_accounts"), /ADMIN_REQUIRED/);
+  await assert.rejects(
+    rpc("edit_schoolpp_review", [guestRecord.id, "Отзыв", 0]),
+    /ADMIN_REQUIRED/,
+  );
+  await assert.rejects(
+    rpc("link_schoolpp_review", [guestRecord.id, who.actor, 0]),
+    /ADMIN_REQUIRED/,
+  );
+  await caller(4, true);
+  const accounts = await rpc("get_review_link_accounts");
+  assert.equal(accounts.length, 2); // Two independent owners of one pupil are grouped.
+  assert.ok(accounts.some((account) => account.id === who.actor));
+  await assert.rejects(
+    rpc("edit_schoolpp_review", [guestRecord.id, " ", 0]),
+    /REVIEW_INVALID_TEXT/,
+  );
+  await assert.rejects(
+    rpc("edit_schoolpp_review", [guestRecord.id, "a".repeat(3001), 0]),
+    /REVIEW_INVALID_TEXT/,
+  );
+  await rpc("edit_schoolpp_review", [
+    guestRecord.id,
+    "Исправленный синтетический отзыв",
+    0,
+  ]);
+  await assert.rejects(
+    rpc("edit_schoolpp_review", [guestRecord.id, "Старая вкладка", 0]),
+    /REVIEW_CHANGED/,
+  );
+  await assert.rejects(
+    rpc("link_schoolpp_review", [guestRecord.id, "missing-account", 1]),
+    /REVIEW_ACCOUNT_NOT_FOUND/,
+  );
+  await rpc("link_schoolpp_review", [guestRecord.id, who.actor, 1]);
+  let edited = (await rpc("get_admin_schoolpp_surveys")).find(
+    (row) => row.id === guestRecord.id,
+  );
+  assert.equal(edited.participant.profileId, null);
+  assert.equal(edited.participant.firstName, "Илья");
+  assert.equal(edited.answers[10].text, guestRecord.answers[10].text);
+  assert.equal(edited.reviewState.linkedProfile.name, "Примерова Анна");
+  const publicEdited = (await rpc("get_public_schoolpp_reviews")).find(
+    (row) => row.text === "Исправленный синтетический отзыв",
+  );
+  assert.equal(publicEdited.author, "Примерова Анна");
+  assert.deepEqual(Object.keys(publicEdited).sort(), [
+    "author",
+    "completedAt",
+    "rating",
+    "text",
+  ]);
   assert.equal((await rpc("get_public_schoolpp_reviews")).length, 1);
+  assert.equal(
+    (await rpc("get_admin_schoolpp_surveys")).find((row) => row.id === saved.id)
+      .reviewState.replaced,
+    true,
+  );
+  await caller(0);
+  assert.equal((await rpc("get_my_survey_completion")).id, guestRecord.id);
+  assert.equal(await rpc("claim_survey_thanks", [guestRecord.id]), false); // This pupil already received thanks for their own response.
+  const staleOwnSubmission = structuredClone(record);
+  staleOwnSubmission.id = "10000000-0000-0000-0000-000000000003";
+  assert.equal(
+    (await rpc("submit_schoolpp_survey", [staleOwnSubmission, who.actor])).id,
+    guestRecord.id,
+  );
+  await caller(4, true);
+  await assert.rejects(
+    rpc("edit_schoolpp_review", [saved.id, "Старая вкладка", 0]),
+    /REVIEW_CHANGED/,
+  );
+  await assert.rejects(
+    rpc("link_schoolpp_review", [saved.id, null, 0]),
+    /REVIEW_CHANGED/,
+  ); // Natural source ownership is immutable.
+  await rpc("link_schoolpp_review", [guestRecord.id, null, 2]);
+  edited = (await rpc("get_admin_schoolpp_surveys")).find(
+    (row) => row.id === guestRecord.id,
+  );
+  assert.equal(edited.reviewState.linkedProfile, null);
+  assert.equal(edited.reviewState.revision, 3);
+  assert.equal(
+    (await rpc("get_admin_schoolpp_surveys")).find((row) => row.id === saved.id)
+      .reviewState.replaced,
+    false,
+  );
+  assert.equal(await rpc("claim_survey_thanks", [guestRecord.id]), true); // A guest's thanks do not consume the registered recipient's message.
+  const otherAccount = accounts.find((account) => account.id !== who.actor);
+  await rpc("link_schoolpp_review", [guestRecord.id, otherAccount.id, 3]);
+  await caller(3);
+  assert.equal((await rpc("get_my_survey_completion")).id, guestRecord.id);
+  assert.equal(await rpc("claim_survey_thanks", [guestRecord.id]), true);
+  assert.equal(await rpc("claim_survey_thanks", [guestRecord.id]), false);
+  await caller(1);
+  assert.equal(await rpc("claim_survey_thanks", [guestRecord.id]), false);
+  await caller(4, true);
+  await rpc("link_schoolpp_review", [guestRecord.id, null, 4]);
+  await caller(3);
+  assert.equal(await rpc("get_my_survey_completion"), null);
+  await db.exec("begin");
+  const afterUnlink = structuredClone(record);
+  afterUnlink.id = "10000000-0000-0000-0000-000000000003";
+  const ownAfterUnlink = await rpc("submit_schoolpp_survey", [
+    afterUnlink,
+    otherAccount.id,
+  ]);
+  assert.equal(ownAfterUnlink.id, afterUnlink.id);
+  assert.equal(await rpc("claim_survey_thanks", [ownAfterUnlink.id]), false);
+  await db.exec("rollback");
   await caller(4, true);
   let adminRows = await rpc("get_admin_schoolpp_surveys");
   const original = adminRows.find((r) => r.id === saved.id);
@@ -165,12 +304,16 @@ test("survey PostgreSQL: identity, linked devices, validation, idempotency, priv
   await rpc("set_survey_invitation", [false]);
   assert.equal((await rpc("get_survey_settings")).invitationEnabled, false);
   await rpc("moderate_schoolpp_review", [saved.id, "hide"]);
-  assert.deepEqual(await rpc("get_public_schoolpp_reviews"), []);
-  await rpc("moderate_schoolpp_review", [saved.id, "show"]);
   assert.equal((await rpc("get_public_schoolpp_reviews")).length, 1);
+  await rpc("moderate_schoolpp_review", [saved.id, "show"]);
+  assert.equal((await rpc("get_public_schoolpp_reviews")).length, 2);
   await rpc("moderate_schoolpp_review", [saved.id, "delete"]);
   await rpc("moderate_schoolpp_review", [saved.id, "show"]);
-  assert.deepEqual(await rpc("get_public_schoolpp_reviews"), []);
+  assert.equal((await rpc("get_public_schoolpp_reviews")).length, 1);
+  await assert.rejects(
+    rpc("edit_schoolpp_review", [saved.id, "Deleted", 4]),
+    /REVIEW_CHANGED/,
+  );
   adminRows = await rpc("get_admin_schoolpp_surveys");
   assert.equal(
     adminRows.find((r) => r.id === saved.id).answers[10].text,

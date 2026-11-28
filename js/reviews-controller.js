@@ -2,8 +2,12 @@ import {
   hasReview,
   selectReviews,
   validReviewRating,
+  reviewText,
+  reviewAuthor,
+  reviewRegistered,
 } from "./reviews-model.js";
 import { renderReviewCard } from "./reviews-view.js";
+import { openReviewDialog } from "./review-admin-dialog.js";
 
 const SORT_OPTIONS =
   '<option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="highest">Сначала высокая оценка</option><option value="lowest">Сначала низкая оценка</option>';
@@ -15,6 +19,8 @@ function mountReviewAdmin({
     root.ownerDocument.defaultView.confirm(
       "Удалить отзыв? Ответы анкеты сохранятся.",
     ),
+  confirmUnlink = () =>
+    root.ownerDocument.defaultView.confirm("Отвязать отзыв от ученика?"),
 }) {
   root.hidden = false;
   root.innerHTML = `<details class="review-admin-details"><summary>Отзывы <small data-review-count>—</small></summary><div class="review-filters"><input type="search" data-review-search placeholder="Поиск по ФИ или отзыву" aria-label="Поиск по ФИ или содержанию отзыва"><select data-review-rating aria-label="Фильтр по звёздам"><option value="all">Все оценки</option>${[5, 4, 3, 2, 1].map((n) => `<option value="${n}">${n} из 5 звёзд</option>`).join("")}<option value="unrated">Без оценки</option></select><select data-review-visibility aria-label="Видимость отзывов"><option value="all">Все отзывы</option><option value="visible">Видимые</option><option value="hidden">Скрытые</option></select><select data-review-sort aria-label="Сортировка отзывов">${SORT_OPTIONS}</select></div><p data-review-error role="status" hidden></p><div class="review-admin-list" data-review-list></div></details>`;
@@ -22,6 +28,7 @@ function mountReviewAdmin({
     active = true,
     generation = 0,
     changing = false;
+  let editor;
   function render() {
     const rows = selectReviews(records, {
       query: root.querySelector("[data-review-search]").value,
@@ -36,19 +43,19 @@ function mountReviewAdmin({
         .map((record) => {
           const review = record.answers[10];
           return renderReviewCard({
-            author: `${record.participant.lastName} ${record.participant.firstName}`,
-            text: review.text,
+            author: reviewAuthor(record),
+            text: reviewText(record),
             rating: review.rating,
             completedAt: record.completedAt,
             anonymous: review.publishName !== true,
-            adminNote:
-              record.reviewState?.hidden === true
-                ? "Скрыт"
-                : !validReviewRating(review.rating)
-                  ? "Не публикуется: нет оценки"
-                  : review.publishName === true
-                    ? "Публично с именем"
-                    : "Публично: Аноним",
+            adminNote: [
+              reviewRegistered(record) ? "Зарегистрирован" : "Гость",
+              record.reviewState?.hidden ? "Скрыт" : "",
+              !validReviewRating(review.rating) ? "Без оценки" : "",
+              record.reviewState?.editedAt ? "Изменён" : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
           });
         })
         .join("") || '<p class="reviews-empty">Отзывы не найдены.</p>';
@@ -63,6 +70,15 @@ function mountReviewAdmin({
           record.reviewState?.hidden ? "Показать" : "Скрыть",
         ],
         ["delete", "Удалить"],
+        ["edit", "Изменить"],
+        ...(!record.participant.profileId
+          ? [
+              [
+                record.reviewState?.linkedProfile ? "unlink" : "link",
+                record.reviewState?.linkedProfile ? "Отвязать" : "Привязать",
+              ],
+            ]
+          : []),
       ]) {
         const button = root.ownerDocument.createElement("button");
         button.type = "button";
@@ -71,15 +87,18 @@ function mountReviewAdmin({
         const icon = root.ownerDocument.createElement("school-icon");
         icon.setAttribute(
           "name",
-          action === "delete"
-            ? "trash-outline"
-            : action === "show"
-              ? "eye-off-outline"
-              : "eye-outline",
+          {
+            delete: "trash-outline",
+            show: "eye-off-outline",
+            hide: "eye-outline",
+            edit: "create-outline",
+            link: "link-outline",
+            unlink: "unlink-outline",
+          }[action],
         );
         icon.setAttribute("aria-hidden", "true");
         button.append(icon);
-        if (action !== "delete")
+        if (["hide", "show"].includes(action))
           button.setAttribute(
             "aria-pressed",
             String(record.reviewState?.hidden === true),
@@ -113,13 +132,43 @@ function mountReviewAdmin({
     if (!button || changing || !active) return;
     const id = button.closest("[data-review-id]").dataset.reviewId;
     const action = button.dataset.reviewAction;
+    const record = records.find((row) => row.id === id);
+    if (!record) return;
+    if (["edit", "link"].includes(action)) {
+      editor?.destroy();
+      editor = openReviewDialog({
+        root,
+        repository,
+        record,
+        mode: action,
+        onSaved: refresh,
+        restoreFocus: () => {
+          if (!active) return;
+          const card = [...root.querySelectorAll("[data-review-id]")].find(
+            (card) => card.dataset.reviewId === id,
+          );
+          (
+            card?.querySelector(`[data-review-action="${action}"]`) ||
+            root.querySelector("summary")
+          )?.focus();
+        },
+      });
+      return;
+    }
     if (action === "delete" && !confirmDelete()) return;
+    if (action === "unlink" && !confirmUnlink()) return;
     changing = true;
     root.querySelectorAll("[data-review-action]").forEach((control) => {
       control.disabled = true;
     });
     try {
       if (action === "delete") await repository.deleteReview(id);
+      else if (action === "unlink")
+        await repository.linkReview(
+          id,
+          null,
+          record.reviewState?.revision || 0,
+        );
       else await repository.setReviewHidden(id, action === "hide");
       if (active) await refresh();
     } catch {
@@ -155,6 +204,7 @@ function mountReviewAdmin({
   return {
     destroy() {
       active = false;
+      editor?.destroy();
       generation++;
       unsubscribe();
       root.removeEventListener("input", onInput);

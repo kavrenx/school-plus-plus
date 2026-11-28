@@ -465,6 +465,102 @@
 .review-moderation-actions [data-review-action="delete"]:hover {
   background: var(--danger-soft);
 }
+.review-editor {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(
+    100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+  );
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--line-dark);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.review-editor::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+.review-editor h2 {
+  font-size: 24px;
+}
+.review-editor-note {
+  margin-block: 12px 20px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.review-editor label {
+  display: grid;
+  gap: 8px;
+  font-weight: 600;
+}
+.review-editor input[type="search"],
+.review-editor textarea {
+  width: 100%;
+  border-radius: 0;
+  font: inherit;
+}
+.review-editor textarea {
+  min-height: 160px;
+  resize: vertical;
+  font-weight: 400;
+}
+.review-editor-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 20px;
+}
+.review-editor-actions button {
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 0;
+  border: 1px solid var(--line-dark);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+}
+.review-editor-actions .primary-btn {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+[data-review-editor-error] {
+  margin-top: 12px;
+  color: var(--danger);
+}
+.review-account-list {
+  max-height: 230px;
+  overflow: auto;
+  margin-top: 12px;
+}
+.review-account-list .review-account-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 0;
+  cursor: pointer;
+  font-weight: 400;
+}
+.review-account-option input {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+.review-account-option small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+}
 .public-review-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

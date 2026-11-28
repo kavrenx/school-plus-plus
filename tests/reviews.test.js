@@ -265,6 +265,183 @@ test("public review repository exposes only publication fields while admin acces
   await assert.rejects(repository.list(), /ADMIN_REQUIRED/);
 });
 
+test("review edits and account assignment preserve original answers and anonymity; replacement updates completion and thanks once", async () => {
+  const storage = memoryStorage();
+  const accounts = [
+    { id: "fixture-person", name: "Примерова Анна" },
+    { id: "another-pupil", name: "Примеров Артём" },
+  ];
+  let allowed = true;
+  const repository = createSurveyDemoRepository({
+    storage,
+    accounts,
+    isAdmin: () => allowed,
+  });
+  const own = surveyState("own"),
+    guest = surveyState("guest");
+  guest.participant = {
+    profileId: null,
+    nameSource: "manual",
+    lastName: "Гостева",
+    firstName: "Ирина",
+  };
+  guest.answers[10].text = "Первоначальный отзыв";
+  guest.answers[10].publishName = false;
+  await repository.submit(own);
+  await repository.submit(guest);
+  await repository.claimThanks("own");
+  await repository.claimThanks("guest");
+  await repository.editReview("guest", "Исправленный отзыв", 0);
+  await assert.rejects(
+    repository.editReview("guest", "Устаревшая вкладка", 0),
+    /уже изменён/,
+  );
+  await repository.linkReview("guest", "fixture-person", 1);
+  assert.deepEqual(await repository.listPublicReviews(), [
+    {
+      text: "Исправленный отзыв",
+      rating: 4,
+      author: "Аноним",
+      completedAt: (await repository.list()).find((r) => r.id === "guest")
+        .completedAt,
+    },
+  ]);
+  assert.equal((await repository.getCompletion("fixture-person")).id, "guest");
+  assert.equal(await repository.claimThanks("guest", "fixture-person"), false);
+  const saved = (await repository.list()).find((r) => r.id === "guest");
+  assert.equal(saved.answers[10].text, "Первоначальный отзыв");
+  assert.equal(saved.participant.profileId, null);
+  assert.equal(
+    (await repository.list()).find((r) => r.id === "own").reviewState.replaced,
+    true,
+  );
+  await repository.setReviewHidden("guest", true);
+  assert.deepEqual(await repository.listPublicReviews(), []); // Hiding the replacement must not expose the old review.
+  await repository.setReviewHidden("guest", false);
+  await repository.linkReview("guest", null, 4);
+  assert.equal((await repository.getCompletion("fixture-person")).id, "own");
+  await repository.linkReview("guest", "another-pupil", 5);
+  assert.equal((await repository.getCompletion("another-pupil")).id, "guest");
+  assert.equal(await repository.claimThanks("guest", "another-pupil"), true);
+  assert.equal(await repository.claimThanks("guest", "another-pupil"), false);
+  assert.equal(
+    (await repository.listPublicReviews()).find(
+      (r) => r.text === "Исправленный отзыв",
+    ).author,
+    "Аноним",
+  );
+  allowed = false;
+  await assert.rejects(
+    repository.editReview("guest", "Текст", 6),
+    /ADMIN_REQUIRED/,
+  );
+  await assert.rejects(
+    repository.linkReview("guest", null, 6),
+    /ADMIN_REQUIRED/,
+  );
+  await assert.rejects(repository.listReviewAccounts(), /ADMIN_REQUIRED/);
+});
+
+test("review editor keeps a conflicting draft, releases the scroll lock and supports guest assignment and detach", async (t) => {
+  const window = new Window();
+  window.document.body.innerHTML = '<section id="admin"></section>';
+  const root = window.document.getElementById("admin");
+  const state = surveyState("guest");
+  state.participant.profileId = null;
+  state.participant.nameSource = "manual";
+  const repository = createSurveyDemoRepository({
+    storage: memoryStorage(),
+    windowRef: window,
+    isAdmin: () => true,
+    accounts: [
+      { id: "linked-pupil", name: "Примеров Артём", className: "8 Б" },
+    ],
+  });
+  await repository.submit(state);
+  const controller = mountReviewAdmin({
+    root,
+    repository,
+    confirmUnlink: () => true,
+  });
+  t.after(async () => {
+    controller.destroy();
+    await window.happyDOM.close();
+  });
+  await flush();
+  assert.match(root.querySelector(".review-card footer").textContent, /Гость/);
+  root.querySelector('[data-review-action="edit"]').click();
+  assert.ok(root.querySelector("dialog").open);
+  root.querySelector("textarea").value = "Мой черновик";
+  await repository.setReviewHidden("guest", true);
+  await flush();
+  root
+    .querySelector("dialog form")
+    .dispatchEvent(
+      new window.Event("submit", { cancelable: true, bubbles: true }),
+    );
+  await flush();
+  assert.equal(root.querySelector("textarea").value, "Мой черновик");
+  assert.match(
+    root.querySelector("[data-review-editor-error]").textContent,
+    /уже изменён/,
+  );
+  root.querySelector("[data-review-cancel]").click();
+  assert.equal(window.document.body.classList.contains("modal-open"), false);
+  root.querySelector('[data-review-action="link"]').click();
+  await flush();
+  root.querySelector('[name="reviewAccount"]').click();
+  root
+    .querySelector("dialog form")
+    .dispatchEvent(
+      new window.Event("submit", { cancelable: true, bubbles: true }),
+    );
+  await flush();
+  assert.equal(root.querySelector("dialog"), null);
+  assert.match(
+    root.querySelector(".review-card footer").textContent,
+    /Зарегистрирован/,
+  );
+  assert.ok(root.querySelector('[data-review-action="unlink"]'));
+  root.querySelector('[data-review-action="unlink"]').click();
+  await flush();
+  assert.match(root.querySelector(".review-card footer").textContent, /Гость/);
+});
+
+test("closing the admin during review saving prevents late UI changes", async (t) => {
+  const window = new Window();
+  window.document.body.innerHTML = '<section id="admin"></section>';
+  const root = window.document.getElementById("admin");
+  const repository = createSurveyDemoRepository({
+    storage: memoryStorage(),
+    isAdmin: () => true,
+  });
+  await repository.submit(surveyState("one"));
+  let finish;
+  const controller = mountReviewAdmin({
+    root,
+    repository: {
+      ...repository,
+      editReview: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    },
+  });
+  t.after(() => window.happyDOM.close());
+  await flush();
+  root.querySelector('[data-review-action="edit"]').click();
+  root
+    .querySelector("dialog form")
+    .dispatchEvent(
+      new window.Event("submit", { cancelable: true, bubbles: true }),
+    );
+  controller.destroy();
+  finish();
+  await flush();
+  assert.equal(root.querySelector("dialog"), null);
+  assert.equal(window.document.body.classList.contains("modal-open"), false);
+});
+
 test("review screens escape text, keep admin list folded and update search without losing controls", async (t) => {
   const window = new Window();
   t.after(() => window.happyDOM.close());
