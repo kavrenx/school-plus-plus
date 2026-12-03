@@ -31,7 +31,7 @@ import { createStartupDiaryLoad } from "./js/startup-history.js";
 import { createOwnerOperation } from "./js/owner-operation.js";
 import { createStudentStorage, studentSourceContext, isSameStudentSource } from "./js/student-storage.js";
 import { createDiaryChangeTracker } from "./js/diary-changes.js";
-import { DEMO_DATE, createAnalyticsPreviewData, createPreviewChangeBaseline } from "./js/analytics-preview.js";
+import { createAnalyticsPreviewData, createPreviewChangeBaseline } from "./js/analytics-preview.js";
 import {
   ONBOARDING_KEY,
   createOnboardingController,
@@ -400,7 +400,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const changeTracker = createDiaryChangeTracker(analyticsPreview || iosPreview ? { getItem: (key) => previewValues.get(key), setItem: (key, value) => previewValues.set(key, value) } : studentStorage || browserStorage);
   if (analyticsPreview) {
     const previewNow = Date.now();
-    const baseline = createPreviewChangeBaseline(localData);
+    const baseline = createPreviewChangeBaseline(localData, { publicDemo });
     baseline.importedAt = new Date(previewNow - 2 * 86_400_000).toISOString();
     changeTracker.record(baseline);
     const previousDay = structuredClone(baseline);
@@ -510,7 +510,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   studentDashboardController = createStudentDashboardController({
     root: document,
     diary,
-    ...(publicDemo ? { now: () => new Date(DEMO_DATE + "T12:00:00+03:00") } : {}),
     translate: t,
     onLogout: () => openModal(logoutModal),
     onThemeToggle: themeController.toggle,
@@ -623,7 +622,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       dashboardScreen.querySelectorAll("[data-open-support], #logoutBtn, #studentProfileLogout").forEach((button) => { button.style.display = "none"; });
       const notice = document.createElement("p");
       notice.className = "ios-preview-notice";
-      notice.textContent = "Демо-дневник · учебные данные вымышлены";
+      notice.textContent = "Учебные данные вымышлены";
       dashboardScreen.prepend(notice);
     }
     if (!publicDemo && androidApp && deviceAccess.role !== "linked") {
