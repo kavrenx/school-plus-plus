@@ -1,7 +1,9 @@
 import { normalizeDiaryData } from "./diary-model.js";
 import { DAY_ORDER } from "./app-config.js";
 
-function createAnalyticsPreviewData(rawDiary, rawSchool) {
+const DEMO_DATE = "2026-10-05";
+
+function createAnalyticsPreviewData(rawDiary, rawSchool, { publicDemo = false } = {}) {
   const diary = structuredClone(rawDiary);
   const school = structuredClone(rawSchool);
   const student = school.users.find((user) => user.role === "student");
@@ -25,16 +27,32 @@ function createAnalyticsPreviewData(rawDiary, rawSchool) {
     )
       item.assessmentPeriod = "half-year";
   }
+  if (publicDemo) {
+    for (const week of diary.weeks) {
+      for (const [day, lessons] of Object.entries(week.days)) {
+        for (const lesson of lessons) {
+          if (lesson.subject === "Матем.") {
+            const exercise = 120 + Number(week.start.slice(-2)) * 4 + DAY_ORDER.indexOf(day);
+            lesson.homework = `№ ${exercise}, ${exercise + 2}, повторить правило`;
+          }
+          if (lesson.subject === "Англ. яз.") {
+            lesson.homework = "AB, ex. 2a, 2b, p. 34; повторить слова";
+          }
+        }
+      }
+    }
+  }
   const model = normalizeDiaryData(diary, DAY_ORDER, school);
   const counts = new Map();
   const journalEntries = model.lessons
     .filter(
-      (lesson) => lesson.date >= "2026-09-01" && lesson.date <= "2026-10-05",
+      (lesson) => lesson.date >= "2026-09-01" && lesson.date <= DEMO_DATE,
     )
     .map((lesson) => {
       const index = counts.get(lesson.subjectId) || 0;
       counts.set(lesson.subjectId, index + 1);
-      const graded = index % 3 === 0;
+      const graded = index % 3 === 0 ||
+        (publicDemo && lesson.date === DEMO_DATE && lesson.number % 2 === 1);
       return {
         lessonId: lesson.id,
         studentId: student.id,
@@ -79,4 +97,4 @@ function createPreviewChangeBaseline(data) {
   return baseline;
 }
 
-export { createAnalyticsPreviewData, createPreviewChangeBaseline };
+export { DEMO_DATE, createAnalyticsPreviewData, createPreviewChangeBaseline };

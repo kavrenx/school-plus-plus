@@ -31,7 +31,7 @@ import { createStartupDiaryLoad } from "./js/startup-history.js";
 import { createOwnerOperation } from "./js/owner-operation.js";
 import { createStudentStorage, studentSourceContext, isSameStudentSource } from "./js/student-storage.js";
 import { createDiaryChangeTracker } from "./js/diary-changes.js";
-import { createAnalyticsPreviewData, createPreviewChangeBaseline } from "./js/analytics-preview.js";
+import { DEMO_DATE, createAnalyticsPreviewData, createPreviewChangeBaseline } from "./js/analytics-preview.js";
 import {
   ONBOARDING_KEY,
   createOnboardingController,
@@ -65,11 +65,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   mobileViewport.start();
   window.addEventListener("pagehide", mobileViewport.stop);
   window.addEventListener("pageshow", (event) => { if (event.persisted) mobileViewport.start(); });
-  const mode = import.meta.env.VITE_APP_MODE || "local";
+  const publicDemo = /(?:^|\/)demo\/?$/.test(window.location.pathname);
+  const mode = publicDemo ? "demo" : import.meta.env.VITE_APP_MODE || "local";
   const surveyPreview = import.meta.env.DEV && mode === "local" &&
     new URLSearchParams(window.location.search).get("surveyDemo") === "1" &&
     new URLSearchParams(window.location.search).get("preview") === "analytics";
-  const services = surveyPreview ? null : createSupabaseServices();
+  const services = publicDemo || surveyPreview ? null : createSupabaseServices();
   let cloudUserPromise = null;
   let supportOwnerLabel = "Пользователь";
   let initialSiteStatus = { maintenanceEnabled: false, updatedAt: null };
@@ -82,7 +83,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   let diaryRevisionWatcher = null;
   let deviceAccess = { role: "unpaired" };
   let authUser = null;
-  const browserStorage = createSafeStorage(getBrowserStorage(window));
+  const demoValues = new Map();
+  const browserStorage = createSafeStorage(publicDemo ? {
+    getItem: (key) => demoValues.get(key),
+    setItem: (key, value) => demoValues.set(key, value),
+    removeItem: (key) => demoValues.delete(key),
+  } : getBrowserStorage(window));
   const linkedCache = createLinkedDiaryCache(browserStorage);
   let studentStorage = null;
   let studentSession = null;
@@ -172,9 +178,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   let userscriptOwner;
   try { userscriptOwner = await services?.auth.getCachedUser(); } catch { /* Cached data remain scoped to a known session. */ }
   bindStudentSession(userscriptOwner);
-  const userscriptDiary = readUserscriptDiary(browserStorage, userscriptOwner?.id);
+  const userscriptDiary = publicDemo ? null : readUserscriptDiary(browserStorage, userscriptOwner?.id);
   const userscriptCache = import.meta.env.DEV && !userscriptDiary ? readUserscriptCache(browserStorage) : null;
-  const iosPreviewRequested = import.meta.env.DEV && relayParams.get("ios-import") === "preview";
+  const iosPreviewRequested = !publicDemo && import.meta.env.DEV && relayParams.get("ios-import") === "preview";
   const iosPreview = iosPreviewRequested ? readIOSPreview(window.sessionStorage) || userscriptCache : null;
   if (iosPreviewRequested && !iosPreview?.snapshot) {
     const setup = mode === "local" && import.meta.env.VITE_PAIRING_ORIGIN
@@ -212,7 +218,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     return;
   }
 
-  if (relayParams.get("preview") === "maintenance") {
+  if (!publicDemo && relayParams.get("preview") === "maintenance") {
     renderMaintenancePage(document, { preview: true });
     return;
   }
@@ -245,7 +251,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     ownerLabelProvider: () => supportOwnerLabel,
     onOpen: () => void reportActivity("support_opened"),
   });
-  supportController.bind();
+  if (!publicDemo) supportController.bind();
 
   if (diaryNetworkEnabled) {
     try {
@@ -325,7 +331,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     if (normalizeAppRoute) writeRoute("app", "diary", true);
   });
-  if (iosPreview) {
+  if (publicDemo || iosPreview) {
     document.getElementById("onboardingScreen").classList.add("hidden");
     document.getElementById("onboardingScreen").setAttribute("aria-hidden", "true");
   } else if (
@@ -381,7 +387,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (!sessionOwner && diaryNetworkEnabled) {
     try { bindStudentSession(await services.auth.getCachedUser()); } catch { /* Unidentified local data stay in memory only. */ }
   }
-  const analyticsPreview = mode === "local" && relayParams.get("preview") === "analytics";
+  const analyticsPreview = publicDemo || mode === "local" && relayParams.get("preview") === "analytics";
   const previewValues = new Map();
   if (iosPreview) previewValues.set(STORAGE_KEYS.theme, browserStorage.getItem(STORAGE_KEYS.theme));
   if (mode === "cloud" && !isLocalPreview) {
@@ -504,6 +510,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   studentDashboardController = createStudentDashboardController({
     root: document,
     diary,
+    ...(publicDemo ? { now: () => new Date(DEMO_DATE + "T12:00:00+03:00") } : {}),
     translate: t,
     onLogout: () => openModal(logoutModal),
     onThemeToggle: themeController.toggle,
@@ -511,7 +518,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       journalStore, () => localData.finalGrades,
     ),
     readOnlyDevice: deviceAccess.role === "linked",
-    extensionMaterialsAvailable: !userscriptDiary && !androidApp,
+    extensionMaterialsAvailable: !publicDemo && !userscriptDiary && !androidApp,
     subjectHelpRevision: startupHelp?.revision,
     subjectHelpIncludeSeen: startupHelp?.includeSeen !== false,
     subjectHelpStorage: analyticsPreview ? createPreviewStorage(browserStorage)
@@ -612,7 +619,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   function init() {
-    if (androidApp && deviceAccess.role !== "linked") {
+    if (publicDemo) {
+      dashboardScreen.querySelectorAll("[data-open-support], #logoutBtn, #studentProfileLogout").forEach((button) => { button.style.display = "none"; });
+      const notice = document.createElement("p");
+      notice.className = "ios-preview-notice";
+      notice.textContent = "Демо-дневник · учебные данные вымышлены";
+      dashboardScreen.prepend(notice);
+    }
+    if (!publicDemo && androidApp && deviceAccess.role !== "linked") {
       const update = document.getElementById("studentAndroidSync");
       if (update) { update.href = ANDROID_SYNC_LINK; update.hidden = false; }
     } else if (userscriptDiary && deviceAccess.role !== "linked" && !iosPreview) {
@@ -667,7 +681,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         initialRoute.area === "app" ? initialRoute.page : "diary";
       writeRoute("app", initialSection, true);
       showAppForUser(savedUser, initialSection);
-      if (import.meta.env.DEV && analyticsPreview && relayParams.get("surveyDemo") === "1") {
+      if (!publicDemo && import.meta.env.DEV && analyticsPreview && relayParams.get("surveyDemo") === "1") {
         void import("./dev/survey-diary-demo.js").then(({ mountSurveyDiaryDemo }) => mountSurveyDiaryDemo(document));
       }
     } else {
@@ -820,6 +834,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   async function loadAppData() {
+    if (publicDemo) return createAnalyticsPreviewData(SCHOOL_DIARY, SCHOOL_DATA, { publicDemo });
     if (iosPreview) return { ...iosPreview.data, rawSnapshot: iosPreview.snapshot, hasSyncedData: true };
     if (mode === "local" && relayParams.get("preview") === "analytics") return createAnalyticsPreviewData(SCHOOL_DIARY, SCHOOL_DATA);
     if (deviceAccess.role === "linked") {
