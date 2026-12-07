@@ -65,7 +65,20 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist/school-plus-plus
+          cp assets/favicon.svg dist/assets/favicon.svg
           cp -R dist/assets dist/school-plus-plus/assets
+          find dist/assets dist/school-plus-plus/assets -name '*.webmanifest' -exec sed -i 's|assets/favicon.svg|favicon.svg|' {} +
+          # On schoolpp.com these compatibility assets sit one directory deeper.
+          for manifest in dist/school-plus-plus/assets/*.webmanifest; do
+            sed -i 's|"../#diary"|"../../#diary"|; s|"scope": "../"|"scope": "../../"|' "$manifest"
+          done
+          # Previously installed shortcuts may still launch the old asset directory.
+          cat > dist/school-plus-plus/assets/index.html <<'HTML'
+          <!doctype html>
+          <html lang="ru"><meta charset="utf-8"><title>School++</title>
+          <meta http-equiv="refresh" content="0;url=../../#diary">
+          <a href="../../#diary">Открыть дневник School++</a></html>
+          HTML
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
